@@ -5,7 +5,7 @@ import random
 import re
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import schedule
@@ -346,9 +346,21 @@ def get_designated_bot_for_talk(event: dict, text: str, room_id: str) -> Optiona
 
 # --- 定期投稿（記憶した陰謀論を発言） ---
 
+JST = timezone(timedelta(hours=9))
+PERIODIC_TIMES = ("07:00", "12:00", "15:00", "22:00")
+
+
+def now_jst() -> datetime:
+    return datetime.now(JST)
+
+
 def get_target_post_rooms() -> List[str]:
-    if MATRIX_POST_ROOMS:
-        return MATRIX_POST_ROOMS
+    valid_rooms = [
+        r for r in MATRIX_POST_ROOMS
+        if r and "your_room_id" not in r and r.startswith("!")
+    ]
+    if valid_rooms:
+        return valid_rooms
     return mx.get_joined_rooms() if mx else []
 
 
@@ -357,9 +369,10 @@ def job_periodic():
         return
     rooms = get_target_post_rooms()
     if not rooms:
+        print(f"[{BOT_NAME}] Skipping periodic post: no target rooms found.")
         return
 
-    current_time = datetime.now().strftime("%Y年%m月%d日 %H:%M")
+    current_time = now_jst().strftime("%Y年%m月%d日 %H:%M")
     memories = load_memories()
     persona = random.choice(["right", "left"])
     persona_label = "右翼人格(+LLM)" if persona == "right" else "左翼人格(-LLM)"
@@ -388,21 +401,33 @@ def job_periodic():
             ev_id = mx.send_text(room_id, safe_text)
             if ev_id:
                 processed_store.add(ev_id)
-        print(f"[{BOT_NAME}] Periodic post sent ({persona_label}) to {len(rooms)} room(s).")
+        print(f"[{BOT_NAME}] Periodic post sent at {current_time} JST ({persona_label}) to {len(rooms)} room(s).")
     except Exception as ex:
         print(f"[{BOT_NAME}] Error in job_periodic: {ex}")
 
 
-schedule.every().day.at("07:00").do(job_periodic)
-schedule.every().day.at("12:00").do(job_periodic)
-schedule.every().day.at("15:00").do(job_periodic)
-schedule.every().day.at("22:00").do(job_periodic)
-
-
 async def scheduler_loop():
+    fired_slots = set()
+    rooms = await asyncio.to_thread(get_target_post_rooms)
+    print(
+        f"[{BOT_NAME}] JST Scheduler started (now={now_jst().strftime('%Y-%m-%d %H:%M')} JST, "
+        f"periodic={list(PERIODIC_TIMES)}, rooms={rooms})"
+    )
     while True:
-        await asyncio.to_thread(schedule.run_pending)
-        await asyncio.sleep(30)
+        try:
+            now = now_jst()
+            today_key = now.strftime("%Y-%m-%d")
+            hhmm = now.strftime("%H:%M")
+            slot = (today_key, hhmm)
+            if slot not in fired_slots and hhmm in PERIODIC_TIMES:
+                fired_slots.add(slot)
+                print(f"[{BOT_NAME}] Triggering {hhmm} JST periodic post...")
+                await asyncio.to_thread(job_periodic)
+            if len(fired_slots) > 30:
+                fired_slots = {s for s in fired_slots if s[0] == today_key}
+        except Exception as e:
+            print(f"[{BOT_NAME}] Scheduler loop error: {e}")
+        await asyncio.sleep(15)
 
 
 # --- イベント処理 ---
