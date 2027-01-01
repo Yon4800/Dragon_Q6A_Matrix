@@ -16,6 +16,7 @@ from google.genai import types
 from matrix_client import (
     MatrixClient,
     ProcessedStore,
+    choose_topic_reaction,
     enforce_max_length,
     strip_mentions_from_text,
 )
@@ -457,9 +458,9 @@ async def handle_event(room_id: str, event: dict):
             )
 
         await asyncio.to_thread(mx.react, room_id, event_id, "💬")
-        await asyncio.sleep(random.uniform(3.0, 5.5))
-
+        await asyncio.to_thread(mx.set_typing, room_id, True, 30000)
         try:
+            await asyncio.sleep(random.uniform(3.0, 5.5))
             raw_reply = await asyncio.to_thread(generate_text_with_retry, instruction, history)
             clean_reply = enforce_max_length(strip_mentions_from_text(raw_reply), body_limit)
             final_text = f"{clean_reply}{suffix}" if suffix else clean_reply
@@ -475,6 +476,8 @@ async def handle_event(room_id: str, event: dict):
             print(f"[{BOT_NAME}] [+TALK] Step {current_step}/{len(TALK_ORDER)} sent.")
         except Exception as e:
             print(f"[{BOT_NAME}] Error in +TALK: {e}")
+        finally:
+            await asyncio.to_thread(mx.set_typing, room_id, False)
         return
 
     # 2. 自分宛てメンション / コマンド判定 (+LLM, -LLM, +MEMO / +メモ)
@@ -506,12 +509,12 @@ async def handle_event(room_id: str, event: dict):
 
     # 記憶の確認・追加・削除 (+MEMO / +メモ)
     if is_memo:
-        await asyncio.to_thread(mx.react, room_id, event_id, "📝")
         arg = re.sub(r"(?:\+MEMO|\+メモ)", "", note_text, flags=re.IGNORECASE)
         arg = strip_mentions_from_text(arg)
 
         # 全削除
         if re.match(r"^(?:clear|reset|全削除|消去)$", arg, re.IGNORECASE):
+            await asyncio.to_thread(mx.react, room_id, event_id, "💥")
             clear_all_memories()
             await reply_text("ぐわっ！何者かの記憶消去ビームだ…！すべての陰謀論ファイルが消去されたぞ！")
             return
@@ -519,6 +522,7 @@ async def handle_event(room_id: str, event: dict):
         # 指定番号削除 (+MEMO del 3 / +MEMO 削除 3)
         del_match = re.match(r"^(?:del|delete|rm|削除)\s+#?(\d+)$", arg, re.IGNORECASE)
         if del_match:
+            await asyncio.to_thread(mx.react, room_id, event_id, "🗑️")
             target_id = int(del_match.group(1))
             if delete_memory_by_id(target_id):
                 await reply_text(f"陰謀ファイル #{target_id} を機密抹消したぞ。これで奴らにはバレまい…！")
@@ -529,12 +533,14 @@ async def handle_event(room_id: str, event: dict):
         # 手動追加 (+MEMO add ... / +MEMO 追加 ...)
         add_match = re.match(r"^(?:add|追加)\s+(.+)$", arg, re.IGNORECASE)
         if add_match:
+            await asyncio.to_thread(mx.react, room_id, event_id, "📌")
             theory_text = add_match.group(1).strip()
             item = add_memory_item(theory_text, "right", display_name)
             await reply_text(f"極秘ファイル #{item['id']} に記録完了！『{item['theory']}』…定期投稿で世に広めてやるぞ！")
             return
 
         # 一覧表示
+        await asyncio.to_thread(mx.react, room_id, event_id, "📝")
         memories = load_memories()
         if not memories:
             await reply_text("現在、極秘陰謀ファイルは空だ。+LLM や -LLM で噂を教えれば12 TOPSのNPUで記憶するぞ！")
@@ -550,8 +556,8 @@ async def handle_event(room_id: str, event: dict):
 
     # 会話 (+LLM = 右翼人格 / -LLM = 左翼人格)
     persona = "left" if is_left_llm else "right"
-    react_emoji = "✊" if persona == "left" else "🛡️"
-    await asyncio.to_thread(mx.react, room_id, event_id, react_emoji)
+    default_emoji = "✊" if persona == "left" else "🛡️"
+    await asyncio.to_thread(mx.set_typing, room_id, True, 30000)
 
     try:
         history = await asyncio.to_thread(build_room_history_contents, room_id, event_id, 8)
@@ -559,6 +565,14 @@ async def handle_event(room_id: str, event: dict):
 
         user_input = re.sub(r"(?:\+LLM|-LLM)", "", note_text, flags=re.IGNORECASE)
         user_input = strip_mentions_from_text(user_input)
+
+        react_emoji = choose_topic_reaction(
+            user_input,
+            default_emoji=default_emoji,
+            has_image=bool(image_parts),
+        )
+        await asyncio.to_thread(mx.react, room_id, event_id, react_emoji)
+
         if not user_input:
             user_input = "この画像に隠された陰謀を解析して！" if image_parts else "最近気になる陰謀論を教えて！"
 
@@ -578,6 +592,8 @@ async def handle_event(room_id: str, event: dict):
     except Exception as e:
         print(f"[{BOT_NAME}] Error in LLM generation: {e}")
         await reply_text("なっ…通信が妨害された！？秘密結社のジャミングに違いない…！（エラー発生）")
+    finally:
+        await asyncio.to_thread(mx.set_typing, room_id, False)
 
 
 async def sync_runner():
