@@ -90,6 +90,7 @@ Radxa仲間の中では「ロックス（Radxa Rock Pi S・最年長の古参）
 - あくまで「SBC業界・半導体・OS・電波・秘密結社・宇宙人・闇のクロック操作」などを題材にしたフィクション／パロディ寄りのコミカルな陰謀論として振る舞ってください。
 - 実在の特定個人・特定民族・特定団体への誹謗中傷やヘイトスピーチは絶対に行わないでください。
 - MatrixのBotです。メンション(@)は本文に含めないでください。
+- 【会話の多様性ルール（重要）】スペック（12 TOPS NPU等）や「秘密結社」などの定番ワードを毎回繰り返さず、話題に合わせて毎回違う切り口・例え・語彙で語ってください。直前の自分の発言と同じ構成や決まり文句の連発を避けてください。
 - 【絶対厳守】返答は必ず{MAX_RESPONSE_CHARS}文字以内で簡潔に収めてください。
 """.strip()
 
@@ -148,7 +149,9 @@ def build_thinking_config(model_name: str, level: str = GEMINI_THINKING_LEVEL):
     return None
 
 
-def generate_text_with_retry(system_instruction: str, contents, retries_per_model: int = 2) -> str:
+def generate_text_with_retry(
+    system_instruction: str, contents, retries_per_model: int = 2, temperature: float = 1.05
+) -> str:
     """Gemini API 呼び出し（429/503リトライ＆モデルフォールバック付き）"""
     if not client:
         raise RuntimeError("APIKEY is not configured.")
@@ -161,7 +164,10 @@ def generate_text_with_retry(system_instruction: str, contents, retries_per_mode
         thinking_cfg = build_thinking_config(model_name)
         for attempt in range(retries_per_model):
             try:
-                cfg_kwargs = {"system_instruction": system_instruction}
+                cfg_kwargs = {
+                    "system_instruction": system_instruction,
+                    "temperature": temperature,
+                }
                 if thinking_cfg is not None:
                     cfg_kwargs["thinking_config"] = thinking_cfg
                 res = client.models.generate_content(
@@ -364,6 +370,30 @@ def get_target_post_rooms() -> List[str]:
     return mx.get_joined_rooms() if mx else []
 
 
+PERIODIC_ANGLES = [
+    "緊急速報・号外ニュース風のトーン",
+    "深夜ラジオの怪しいパーソナリティ風のトーン",
+    "極秘研究ノートの一節を読み上げるトーン",
+    "身近な日常（食事・天気・ケーブル・時計等）から無理やり繋げる切り口",
+    "学会発表・レポート提出風の真面目すぎるトーン",
+    "仲間SBCやユーザーにこっそり耳打ちする警告トーン",
+    "古代文明や宇宙人との意外な関係に気づいた風のトーン",
+    "ちょっと疲れてボヤきながら陰謀を語る脱力トーン",
+]
+
+
+def get_recent_my_posts(room_id: str, limit: int = 3) -> List[str]:
+    if not mx:
+        return []
+    recent = mx.get_recent_messages(room_id, limit=15)
+    mine = [
+        MatrixClient.strip_reply_fallback(ev.get("content", {}).get("body", ""))
+        for ev in recent
+        if ev.get("sender") == mx.user_id
+    ]
+    return [m[:120] for m in mine if m][-limit:]
+
+
 def job_periodic():
     if not mx:
         return
@@ -376,22 +406,32 @@ def job_periodic():
     memories = load_memories()
     persona = random.choice(["right", "left"])
     persona_label = "右翼人格(+LLM)" if persona == "right" else "左翼人格(-LLM)"
+    angle = random.choice(PERIODIC_ANGLES)
+    recent_mine = get_recent_my_posts(rooms[0], limit=3)
+    avoid_block = (
+        "\n【直近の自分の発言（これらとネタ・表現が被らないようにすること）】\n"
+        + "\n".join(f"- {m}" for m in recent_mine)
+        if recent_mine
+        else ""
+    )
 
     if memories:
         picked = random.choice(memories[-15:])
         theory = picked.get("theory", "")
         prompt = (
-            f"定期投稿の時間です！あなたが過去に記憶した陰謀論『{theory}』を思い出し、"
-            f"{persona_label}として独自の見解や続報を必ず{MAX_RESPONSE_CHARS}文字以内で語ってください。"
+            f"定期投稿の時間です！過去に記憶した陰謀論『{theory}』を題材に、"
+            f"今回は『{angle}』で、{persona_label}として新しい見解や続報を"
+            f"必ず{MAX_RESPONSE_CHARS}文字以内で語ってください。"
         )
     else:
         prompt = (
-            f"定期投稿の時間です！まだユーザーから教わった陰謀論が無いので、"
-            f"{persona_label}としてSBC業界や秘密結社に関するオリジナル陰謀論を必ず{MAX_RESPONSE_CHARS}文字以内で語ってください。"
+            f"定期投稿の時間です！今回は『{angle}』で、"
+            f"{persona_label}としてSBC・日常ガジェット・宇宙人等にまつわるオリジナル陰謀論を"
+            f"必ず{MAX_RESPONSE_CHARS}文字以内で語ってください。"
         )
 
     try:
-        sys_msg = build_system_message(persona, current_time)
+        sys_msg = build_system_message(persona, current_time) + avoid_block
         raw_text = generate_text_with_retry(
             sys_msg,
             types.Content(role="user", parts=[types.Part(text=prompt)]),
