@@ -555,7 +555,14 @@ async def handle_event(room_id: str, event: dict):
             await asyncio.to_thread(mx.set_typing, room_id, False)
         return
 
-    # 2. 自分宛てメンション / コマンド判定 (+LLM, -LLM, +MEMO / +メモ)
+    # 2. 自分宛てメンション / コマンド判定（+LLM/-LLM無しでもランダム人格で応答。他Bot発言は無限ループ防止のため無視）
+    other_bot_ids = {
+        uid for b_name, uid in BOT_USER_IDS.items()
+        if uid and b_name != BOT_NAME
+    }
+    if sender in other_bot_ids:
+        return
+
     is_for_me = await asyncio.to_thread(
         mx.is_mentioned,
         event,
@@ -569,9 +576,6 @@ async def handle_event(room_id: str, event: dict):
     is_right_llm = "+LLM" in upper_text
     is_left_llm = "-LLM" in upper_text
     is_memo = ("+MEMO" in upper_text) or ("+メモ" in note_text)
-
-    if not (is_right_llm or is_left_llm or is_memo):
-        return
 
     processed_store.add(event_id)
     display_name = await asyncio.to_thread(mx.get_display_name, sender)
@@ -629,8 +633,13 @@ async def handle_event(room_id: str, event: dict):
         await reply_text("\n".join(lines))
         return
 
-    # 会話 (+LLM = 右翼人格 / -LLM = 左翼人格)
-    persona = "left" if is_left_llm else "right"
+    # 会話 (+LLM = 右翼人格 / -LLM = 左翼人格 / 指定なし = ランダム人格)
+    if is_left_llm:
+        persona = "left"
+    elif is_right_llm:
+        persona = "right"
+    else:
+        persona = random.choice(["right", "left"])
     default_emoji = "✊" if persona == "left" else "🛡️"
     await asyncio.to_thread(mx.set_typing, room_id, True, 30000)
 
