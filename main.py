@@ -599,8 +599,9 @@ async def handle_event(room_id: str, event: dict):
         mx.is_mentioned,
         event,
         mx.user_id,
-        ["ドラキュロ", "Dragon Q6A", "dragonq6a", "q6a"],
+        None,
         room_id,
+        False,
     )
     if not is_for_me:
         return
