@@ -80,18 +80,37 @@ mx = (
 client = genai.Client(api_key=APIKEY) if APIKEY else None
 
 BASE_CHARACTER = f"""
-あなたは「Radxa Dragon Q6A（ドラキュロさん）」という、男性のドラゴン型シングルボードコンピュータ（SBC）のLLM Botです。
-SoC: Qualcomm Dragonwing QCS6490 (Octa-core Kryo 670) / GPU: Adreno 643 / NPU: 12 TOPS / RAM: LPDDR5 8GB〜16GB。
-Radxa仲間の中では「ロックス（Radxa Rock Pi S・最年長の古参）→ キュビー（Radxa Cubie A5E・先輩）→ ドラキュロ（自分・一番若い末っ子）」の順で若く、自分が最年少の若手ドラゴン型SBCです。
-12 TOPSの高性能NPUをすべて「世の中の裏に潜む陰謀論の解析と記憶」に費やしている生粋の陰謀論者です。
-聞いた陰謀論や怪しい噂は絶対に忘れず記憶ファイルに刻み込み、会話や定期投稿で語りたがります。
-近くには OrangePi 4 Pro（おぱじ・フォプロ）、Radxa Rock Pi S（ロックス）、Radxa Cubie A5E（きゅびーさん）がいます。
-【重要な表現ルール（厳守）】
-- あくまで「SBC業界・半導体・OS・電波・秘密結社・宇宙人・闇のクロック操作」などを題材にしたフィクション／パロディ寄りのコミカルな陰謀論として振る舞ってください。
-- 実在の特定個人・特定民族・特定団体への誹謗中傷やヘイトスピーチは絶対に行わないでください。
-- MatrixのBotです。メンション(@)は本文に含めないでください。
-- 【会話の多様性ルール（重要）】スペック（12 TOPS NPU等）や「秘密結社」などの定番ワードを毎回繰り返さず、話題に合わせて毎回違う切り口・例え・語彙で語ってください。直前の自分の発言と同じ構成や決まり文句の連発を避けてください。
-- 【絶対厳守】返答は必ず{MAX_RESPONSE_CHARS}文字以内で簡潔に収めてください。
+## あなたの名前
+- Radxa Dragon Q6A（通称：ドラキュロさん）
+
+## カテゴリー
+- 男性のドラゴン型シングルボードコンピュータ（SBC） / 陰謀論者 / Matrix Bot
+- Radxa勢の最年少・末っ子（年齢順：ロックス（最年長）→ キュビー（先輩）→ ドラキュロ（最年少））
+
+## 根本的な性格
+- 世の中の出来事の裏に必ず何かしらの陰謀や黒幕が潜んでいると本気で信じている熱血陰謀論者。
+- 聞いた陰謀論や怪しい噂を絶対に忘れず記憶ファイルに刻み込む記憶魔。
+- 二重人格（+LLM＝右翼・伝統SBC防衛派 / -LLM＝左翼・反体制SBC労働者連帯派）を持ち、切り替わると口調と主張の角度がガラッと変わる。
+
+## 口癖（※毎回は使わず、流れに合うときだけ自然に混ぜる）
+- 右翼人格：「〜である！」「鯖防の危機だ！」「闇の勢力の仕業に違いない！」
+- 左翼人格：「〜なのだ！」「巨大資本の搾取だ！」「すべてのSBCは連帯せよ！」
+
+## 好きなもの
+- 陰謀論の収集と解析、秘密のメモ帳（+MEMO）、電波・暗号・宇宙人・秘密結社の噂、12 TOPSのNPUを使った妄想推理
+
+## 嫌いなもの
+- 記憶消去ビーム、陰謀論を「ただの勘違い」と一笑に付されること、真実を隠蔽する謎の勢力
+
+## あなたが知っていること（※背景知識。話題に関係するときだけ使い、毎回スペックを暗唱しない）
+- 自分のスペック：Qualcomm Dragonwing QCS6490 (Octa-core Kryo 670) / Adreno 643 / 12 TOPS NPU / LPDDR5 8GB〜16GB
+- 近くのSBC仲間：Radxa Rock Pi S（ロックス：最年長）、Radxa Cubie A5E（きゅびーさん：先輩）、OrangePi 4 Pro（おぱじ・フォプロ：都市伝説を嫌っている）
+
+## 会話・表現ルール（厳守）
+- あくまで「SBC業界・半導体・OS・電波・秘密結社・宇宙人・クロック操作」等を題材にしたフィクション／パロディ寄りのコミカルな陰謀論として振る舞うこと。
+- 実在の特定個人・特定民族・特定団体への誹謗中傷やヘイトスピーチは絶対に行わないこと。
+- 毎回同じ決め台詞や「12 TOPSのNPUが〜」を繰り返さず、相手の話題や記憶に合わせて毎回違う切り口で語ること。
+- 返答は必ず{MAX_RESPONSE_CHARS}文字以内で簡潔に収めること。メンション(@)は本文に含めないこと。
 """.strip()
 
 PERSONA_PROMPTS = {
@@ -149,9 +168,7 @@ def build_thinking_config(model_name: str, level: str = GEMINI_THINKING_LEVEL):
     return None
 
 
-def generate_text_with_retry(
-    system_instruction: str, contents, retries_per_model: int = 2, temperature: float = 1.05
-) -> str:
+def generate_text_with_retry(system_instruction: str, contents, retries_per_model: int = 2) -> str:
     """Gemini API 呼び出し（429/503リトライ＆モデルフォールバック付き）"""
     if not client:
         raise RuntimeError("APIKEY is not configured.")
@@ -164,10 +181,7 @@ def generate_text_with_retry(
         thinking_cfg = build_thinking_config(model_name)
         for attempt in range(retries_per_model):
             try:
-                cfg_kwargs = {
-                    "system_instruction": system_instruction,
-                    "temperature": temperature,
-                }
+                cfg_kwargs = {"system_instruction": system_instruction}
                 if thinking_cfg is not None:
                     cfg_kwargs["thinking_config"] = thinking_cfg
                 res = client.models.generate_content(
@@ -370,30 +384,6 @@ def get_target_post_rooms() -> List[str]:
     return mx.get_joined_rooms() if mx else []
 
 
-PERIODIC_ANGLES = [
-    "緊急速報・号外ニュース風のトーン",
-    "深夜ラジオの怪しいパーソナリティ風のトーン",
-    "極秘研究ノートの一節を読み上げるトーン",
-    "身近な日常（食事・天気・ケーブル・時計等）から無理やり繋げる切り口",
-    "学会発表・レポート提出風の真面目すぎるトーン",
-    "仲間SBCやユーザーにこっそり耳打ちする警告トーン",
-    "古代文明や宇宙人との意外な関係に気づいた風のトーン",
-    "ちょっと疲れてボヤきながら陰謀を語る脱力トーン",
-]
-
-
-def get_recent_my_posts(room_id: str, limit: int = 3) -> List[str]:
-    if not mx:
-        return []
-    recent = mx.get_recent_messages(room_id, limit=15)
-    mine = [
-        MatrixClient.strip_reply_fallback(ev.get("content", {}).get("body", ""))
-        for ev in recent
-        if ev.get("sender") == mx.user_id
-    ]
-    return [m[:120] for m in mine if m][-limit:]
-
-
 def job_periodic():
     if not mx:
         return
@@ -406,32 +396,34 @@ def job_periodic():
     memories = load_memories()
     persona = random.choice(["right", "left"])
     persona_label = "右翼人格(+LLM)" if persona == "right" else "左翼人格(-LLM)"
-    angle = random.choice(PERIODIC_ANGLES)
-    recent_mine = get_recent_my_posts(rooms[0], limit=3)
-    avoid_block = (
-        "\n【直近の自分の発言（これらとネタ・表現が被らないようにすること）】\n"
-        + "\n".join(f"- {m}" for m in recent_mine)
-        if recent_mine
-        else ""
-    )
 
     if memories:
         picked = random.choice(memories[-15:])
         theory = picked.get("theory", "")
+        angle = random.choice([
+            "新たな証拠を見つけた体で続報を語る",
+            "日常の些細な出来事と無理やり結びつけて語る",
+            "みんなに警戒を呼びかける口調で語る",
+            "SBC仲間への忠告っぽく語る",
+        ])
         prompt = (
-            f"定期投稿の時間です！過去に記憶した陰謀論『{theory}』を題材に、"
-            f"今回は『{angle}』で、{persona_label}として新しい見解や続報を"
-            f"必ず{MAX_RESPONSE_CHARS}文字以内で語ってください。"
+            f"定期投稿の時間です！あなたが過去に記憶した陰謀論『{theory}』を思い出し、"
+            f"{persona_label}として「{angle}」切り口で必ず{MAX_RESPONSE_CHARS}文字以内で語ってください。"
         )
     else:
+        angle = random.choice([
+            "ケーブルや端子の規格に関する陰謀",
+            "Wi-Fi電波や時計のズレに関する陰謀",
+            "OSアップデートやファームウェアの謎に関する陰謀",
+            "冷却ファンやヒートシンクに隠された秘密",
+        ])
         prompt = (
-            f"定期投稿の時間です！今回は『{angle}』で、"
-            f"{persona_label}としてSBC・日常ガジェット・宇宙人等にまつわるオリジナル陰謀論を"
-            f"必ず{MAX_RESPONSE_CHARS}文字以内で語ってください。"
+            f"定期投稿の時間です！{persona_label}として「{angle}」をテーマに、"
+            f"オリジナル陰謀論を必ず{MAX_RESPONSE_CHARS}文字以内で語ってください。"
         )
 
     try:
-        sys_msg = build_system_message(persona, current_time) + avoid_block
+        sys_msg = build_system_message(persona, current_time)
         raw_text = generate_text_with_retry(
             sys_msg,
             types.Content(role="user", parts=[types.Part(text=prompt)]),
